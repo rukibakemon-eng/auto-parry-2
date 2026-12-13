@@ -1,0 +1,64 @@
+name: Build Skyline Plugin
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure git shallow fetch
+        run: |
+          git config --global fetch.depth 1
+          git config --global http.postBuffer 524288000
+
+      - name: Create Cargo.toml
+        run: |
+          U1="https://github.com"
+          U2="ultimate-research"
+          cat << EOF > Cargo.toml
+          [package]
+          name = "auto_parry"
+          version = "0.1.0"
+          edition = "2018"
+
+          [package.metadata.skyline]
+          titleid = "01006A800016E000"
+
+          [lib]
+          crate-type = ["cdylib"]
+
+          [dependencies]
+          skyline = { git = "$U1/$U2/skyline-rs.git" }
+          skyline_smash = { git = "$U1/$U2/skyline-smash.git", features = ["weak_l2cvalue"] }
+
+          [profile.release]
+          panic = "abort"
+          lto = true
+          EOF
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2023-05-01
+          targets: aarch64-unknown-linux-gnu
+
+      - name: Install switch-tools and linker
+        run: sudo apt-get update && sudo apt-get install -y switch-tools gcc-aarch64-linux-gnu
+
+      - name: Build .elf and convert to .nro
+        run: |
+          cargo rustc --release --target aarch64-unknown-linux-gnu -- -C linker=aarch64-linux-gnu-gcc -C link-arg=-Wl,--shared -C link-arg=-Wl,-Bsymbolic
+          elf2nro target/aarch64-unknown-linux-gnu/release/libauto_parry.so libauto_parry.nro
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: auto_parry_nro
+          path: libauto_parry.nro
